@@ -346,6 +346,8 @@
   .prize-pos { font-weight: 700; }
   .prize-neg { color: var(--red); font-weight: 600; }
   .prize-none { color: var(--muted); }
+  /* Leagues without prize rules on the site: no Prize column, pool line or prize-place bars. */
+  body.no-prize .prize-col, body.no-prize #global-context, body.no-prize .prize-only { display: none; }
   .pool-line { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
   .pool-line strong { color: var(--ink); }
   .pnl { font-weight: 700; }
@@ -935,8 +937,8 @@
       <summary>How the table works</summary>
       <p>Teams are ranked by league points: 3 for a win and 1 for a draw. Ties are broken by total FPL points scored this season, the same rule FPL Draft uses. While a gameweek is in progress, points and "This GW" are worked out from the live scores, so the table moves as the matches do.</p>
       <p>Bonus points only become official when FPL marks a match finished. Until then, "This GW" includes FPL's own live bonus estimate, based on each player's current BPS ranking in his match.</p>
-      <p>Prize shows what each position pays if the season ended now. The pool is 0.0201 BTC, valued at the live BTC price. First takes the pool minus $300, second takes $300, and third collects $150: $100 from last place and $50 from seventh.</p>
-      <p><span class="key-swatch" style="background:var(--card)"></span>Winner <span class="key-swatch" style="background:color-mix(in srgb, var(--card) 45%, transparent); margin-left:14px"></span>Paid places <span class="key-swatch" style="background:var(--red); margin-left:14px"></span>Pay in</p>
+      <p class="prize-only">Prize shows what each position pays if the season ended now. The pool is 0.0201 BTC, valued at the live BTC price. First takes the pool minus $300, second takes $300, and third collects $150: $100 from last place and $50 from seventh.</p>
+      <p class="prize-only"><span class="key-swatch" style="background:var(--card)"></span>Winner <span class="key-swatch" style="background:color-mix(in srgb, var(--card) 45%, transparent); margin-left:14px"></span>Paid places <span class="key-swatch" style="background:var(--red); margin-left:14px"></span>Pay in</p>
     </details>
   </section>
 
@@ -2030,6 +2032,9 @@ function renderSquadRanks(state) {
   }).join("");
 }
 
+// Only Tourage has prize rules on the site; other leagues show no prizes.
+const PRIZE_LEAGUES = new Set(["10570"]);
+const leagueHasPrize = () => PRIZE_LEAGUES.has(String(currentLeagueId));
 // Prize pool: 0.0201 BTC, valued live. 1st takes the pool minus $300, 2nd takes $300;
 // 3rd collects $100 from last place and $50 from 7th.
 const POOL_BTC = 0.0201;
@@ -2159,7 +2164,8 @@ function render(state) {
     const s = m.summary || {};
     const h2h = h2hByEntry.get(m.entry_id) || { league_points: 0, played: 0, won: 0, drawn: 0, lost: 0, points_for: 0 };
     // Mirrors the prize rules: 1st wins the pool, 2nd and 3rd are paid, the last two pay 3rd.
-    if (h2h.rank === 1) tr.classList.add("pos-top");
+    if (!leagueHasPrize()) { /* no prize places to mark */ }
+    else if (h2h.rank === 1) tr.classList.add("pos-top");
     else if (h2h.rank === 2 || h2h.rank === 3) tr.classList.add("pos-paid");
     else if (h2h.rank >= allManagers.length - 1) tr.classList.add("pos-bottom");
     if (m.entry_id === myTeam) tr.classList.add("is-mine");
@@ -2183,7 +2189,8 @@ function render(state) {
   renderFreeAgents(state);
   renderMySquad(state);
 
-  document.getElementById("global-context").innerHTML = poolStatHtml();
+  document.body.classList.toggle("no-prize", !leagueHasPrize());
+  document.getElementById("global-context").innerHTML = leagueHasPrize() ? poolStatHtml() : "";
 }
 
 let lastState = null;
