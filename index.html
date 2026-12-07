@@ -926,7 +926,7 @@
           <th class="sortable" data-sort="lost" title="Losses">L<span class="sort-caret"></span></th>
           <th class="sortable" data-sort="points_for" title="Total FPL points scored this season. Breaks ties on league points.">Total<span class="sort-caret"></span></th>
           <th class="sortable" data-sort="live_score" title="This gameweek's score, including FPL's live bonus estimate">This GW<span class="sort-caret"></span></th>
-          <th class="prize-col" title="What this position pays if the season ended now, at the current BTC price">Prize</th>
+          <th class="prize-col" id="prize-th" title="What this position pays if the season ended now">Prize</th>
         </tr>
       </thead>
       <tbody id="standings-body"></tbody>
@@ -937,8 +937,8 @@
       <summary>How the table works</summary>
       <p>Teams are ranked by league points: 3 for a win and 1 for a draw. Ties are broken by total FPL points scored this season, the same rule FPL Draft uses. While a gameweek is in progress, points and "This GW" are worked out from the live scores, so the table moves as the matches do.</p>
       <p>Bonus points only become official when FPL marks a match finished. Until then, "This GW" includes FPL's own live bonus estimate, based on each player's current BPS ranking in his match.</p>
-      <p class="prize-only">Prize shows what each position pays if the season ended now. The pool is 0.0201 BTC, valued at the live BTC price. First takes the pool minus $300, second takes $300, and third collects $150: $100 from last place and $50 from seventh.</p>
-      <p class="prize-only"><span class="key-swatch" style="background:var(--card)"></span>Winner <span class="key-swatch" style="background:color-mix(in srgb, var(--card) 45%, transparent); margin-left:14px"></span>Paid places <span class="key-swatch" style="background:var(--red); margin-left:14px"></span>Pay in</p>
+      <p class="prize-only" id="prize-rules">Prize shows what each position pays if the season ended now. The pool is 0.0201 BTC, valued at the live BTC price. First takes the pool minus $300, second takes $300, and third collects $150: $100 from last place and $50 from seventh.</p>
+      <p class="prize-only" id="prize-key"><span class="key-swatch" style="background:var(--card)"></span>Winner <span class="key-swatch" style="background:color-mix(in srgb, var(--card) 45%, transparent); margin-left:14px"></span>Paid places <span class="key-swatch" style="background:var(--red); margin-left:14px"></span>Pay in</p>
     </details>
   </section>
 
@@ -2032,9 +2032,21 @@ function renderSquadRanks(state) {
   }).join("");
 }
 
-// Only Tourage has prize rules on the site; other leagues show no prizes.
-const PRIZE_LEAGUES = new Set(["10570"]);
-const leagueHasPrize = () => PRIZE_LEAGUES.has(String(currentLeagueId));
+// Each league's prize rules. A league not listed here shows no prizes.
+//   btc:   Tourage, the pool below.
+//   shirt: 1st wins a prize worth `value`; everyone else pays toward it by finishing
+//          place. 2nd pays 1 share, 3rd 2 shares, ... last pays (teams - 1) shares.
+const PRIZES = {
+  "10570": { kind: "btc" },
+  "10432": { kind: "shirt", value: 250, item: "shirt" },
+};
+const leaguePrize = () => PRIZES[String(currentLeagueId)] || null;
+const leagueHasPrize = () => !!leaguePrize();
+const usd2 = n => (n < 0 ? "−" : "") + "$" + Math.abs(n).toFixed(2);
+function shirtShare(rank, nTeams, value) {
+  if (rank <= 1 || rank > nTeams) return 0;
+  return value * (rank - 1) / (nTeams * (nTeams - 1) / 2);
+}
 // Prize pool: 0.0201 BTC, valued live. 1st takes the pool minus $300, 2nd takes $300;
 // 3rd collects $100 from last place and $50 from 7th.
 const POOL_BTC = 0.0201;
@@ -2051,10 +2063,20 @@ function payoutFor(rank, nTeams) {
 }
 function prizeHtml(rank) {
   const n = (lastState && lastState.managers || []).length || 8;
+  const pz = leaguePrize();
+  if (pz && pz.kind === "shirt") {
+    if (rank === 1) return `<span class="prize-pos">$${pz.value} ${pz.item}</span>`;
+    return `<span class="prize-neg">${usd2(-shirtShare(rank, n, pz.value))}</span>`;
+  }
   const v = payoutFor(rank, n);
   if (v === null) return `<span class="prize-pos">${POOL_BTC} BTC − $300</span>`;
   if (!v) return '<span class="prize-none">–</span>';
   return `<span class="${v > 0 ? "prize-pos" : "prize-neg"}">${usd(v)}</span>`;
+}
+function shirtStatHtml(pz) {
+  const n = (lastState && lastState.managers || []).length || 8;
+  return `Prize: a <strong>$${pz.value} ${pz.item}</strong> for 1st, paid for by everyone else by finishing place: `
+    + `2nd pays ${usd2(shirtShare(2, n, pz.value))}, last pays ${usd2(shirtShare(n, n, pz.value))}.`;
 }
 function poolStatHtml() {
   const paidIn = ENTRY_USD * ((lastState && lastState.managers || []).length || 8);
@@ -2165,6 +2187,7 @@ function render(state) {
     const h2h = h2hByEntry.get(m.entry_id) || { league_points: 0, played: 0, won: 0, drawn: 0, lost: 0, points_for: 0 };
     // Mirrors the prize rules: 1st wins the pool, 2nd and 3rd are paid, the last two pay 3rd.
     if (!leagueHasPrize()) { /* no prize places to mark */ }
+    else if (leaguePrize().kind === "shirt") { if (h2h.rank === 1) tr.classList.add("pos-top"); else if (h2h.rank === allManagers.length) tr.classList.add("pos-bottom"); }
     else if (h2h.rank === 1) tr.classList.add("pos-top");
     else if (h2h.rank === 2 || h2h.rank === 3) tr.classList.add("pos-paid");
     else if (h2h.rank >= allManagers.length - 1) tr.classList.add("pos-bottom");
@@ -2190,7 +2213,14 @@ function render(state) {
   renderMySquad(state);
 
   document.body.classList.toggle("no-prize", !leagueHasPrize());
-  document.getElementById("global-context").innerHTML = leagueHasPrize() ? poolStatHtml() : "";
+  const pz = leaguePrize();
+  document.getElementById("global-context").innerHTML = !pz ? "" : pz.kind === "shirt" ? shirtStatHtml(pz) : poolStatHtml();
+  const rules = document.getElementById("prize-rules");
+  if (!rules.dataset.btc) rules.dataset.btc = rules.textContent;
+  rules.textContent = pz && pz.kind === "shirt"
+    ? `Prize shows what each position pays if the season ended now. 1st wins a $${pz.value} ${pz.item}. Everyone else pays toward it by finishing place: 2nd pays 1 share, 3rd 2 shares and so on, so last place pays the most. The shares add up to $${pz.value}.`
+    : rules.dataset.btc;
+  document.getElementById("prize-key").hidden = !!(pz && pz.kind === "shirt");
 }
 
 let lastState = null;
