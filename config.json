@@ -4,6 +4,16 @@
       "league_id": 10570,
       "my_entry_id": 51947,
       "label": "Tourage Invitational 26/27"
+    },
+    {
+      "league_id": 10432,
+      "my_entry_id": null,
+      "label": "League 10432"
+    },
+    {
+      "league_id": 103313,
+      "my_entry_id": null,
+      "label": "League 103313"
     }
   ],
   "idle_poll_seconds": 900,
