@@ -1,0 +1,17 @@
+name: Add a league
+description: Add an FPL Draft league to the live monitor
+title: "Add league"
+labels: ["add-league"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Open your league on draft.premierleague.com. The league ID is the number in the page address, for example `draft.premierleague.com/league/12345` → **12345**. It is not the invite code used to join.
+  - type: input
+    id: league_id
+    attributes:
+      label: Draft league ID
+      description: The number, or paste the whole league address.
+      placeholder: "12345"
+    validations:
+      required: true

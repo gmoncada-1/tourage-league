@@ -1,0 +1,94 @@
+name: Add a league
+
+# Someone asks for a league through the "Add a league" issue form (the site's
+# "Add a league" button opens it). Requests from the repo owner are added at once;
+# anyone else's wait until the owner adds the "approved" label.
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  contents: write   # commits the new league to config.json
+  issues: write     # comments on and closes the request
+  actions: write    # starts an update so the league's data builds right away
+
+concurrency:
+  group: add-league
+  cancel-in-progress: false
+
+jobs:
+  add:
+    if: contains(github.event.issue.labels.*.name, 'add-league') && github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - name: Check the request is approved
+        id: gate
+        env:
+          AUTHOR: ${{ github.event.issue.user.login }}
+          OWNER: ${{ github.repository_owner }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          APPROVED: ${{ contains(github.event.issue.labels.*.name, 'approved') }}
+        run: |
+          if [ "$AUTHOR" = "$OWNER" ] || [ "$APPROVED" = "true" ]; then
+            # A label event re-runs this; only act on the opening or on the approval itself.
+            if [ "$ACTION" = "labeled" ] && [ "$LABEL" != "approved" ]; then echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            if [ "$ACTION" = "opened" ]; then
+              gh issue comment "$ISSUE" --body "Thanks! This league will be added once @$OWNER approves the request."
+            fi
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == 'true'
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - if: steps.gate.outputs.go == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Look up the league and add it
+        id: add
+        if: steps.gate.outputs.go == 'true'
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: python tools/add_league.py
+
+      - name: Commit the new league
+        if: steps.add.outputs.status == 'added'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add config.json
+          git commit -m "Add league ${{ steps.add.outputs.league_id }}: ${{ steps.add.outputs.league_name }} (#$ISSUE)"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done
+          # Commits made with this token don't start workflows, so start the update directly.
+          gh workflow run update.yml --ref main || echo "::warning::Couldn't start an update; the schedule will pick the league up"
+
+      - name: Reply on the request
+        if: steps.gate.outputs.go == 'true'
+        env:
+          STATUS: ${{ steps.add.outputs.status }}
+          MESSAGE: ${{ steps.add.outputs.message }}
+          LEAGUE: ${{ steps.add.outputs.league_id }}
+        run: |
+          site="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+          if [ "$STATUS" = "added" ] || [ "$STATUS" = "exists" ]; then
+            gh issue comment "$ISSUE" --body "$MESSAGE
+
+          Open it: ${site}?league=${LEAGUE}"
+            gh issue close "$ISSUE" --reason completed
+          else
+            gh issue comment "$ISSUE" --body "${MESSAGE:-Something went wrong adding this league. Check the Actions log.}"
+          fi

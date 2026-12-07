@@ -991,7 +991,7 @@ def _draft_to_classic_ids(draft_bootstrap, classic_bootstrap):
 
 def poll_once(league_cfg):
     league_id = league_cfg["league_id"]
-    my_entry_id = league_cfg["my_entry_id"]
+    my_entry_id = league_cfg.get("my_entry_id")  # None for leagues added later
 
     draft_bootstrap, classic_bootstrap = _get_bootstrap()
     classic_elements_by_id = {e["id"]: e for e in classic_bootstrap["elements"]}

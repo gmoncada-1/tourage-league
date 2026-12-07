@@ -132,6 +132,24 @@
   #refresh-btn.spinning .refresh-icon { animation: spin 0.7s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   #league-switcher[hidden] { display: none; }
+  /* The league picker doubles as the page title: the league's name, tap to switch or add. */
+  #league-switcher { display: block; max-width: 100%; margin: 0; padding: 0 22px 0 0; border: 0; background-color: transparent;
+    color: inherit; font: inherit; font-size: 28px; font-weight: 800; line-height: 1.15; letter-spacing: -0.01em;
+    text-overflow: ellipsis; white-space: nowrap; overflow: hidden; cursor: pointer; -webkit-appearance: none; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 2px center; background-size: 16px; }
+  #league-switcher:focus-visible { outline: 2px solid var(--card); outline-offset: 2px; border-radius: 6px; }
+  #league-switcher option { font-size: 16px; font-weight: 500; color: initial; }
+  #league-switcher:not([hidden]) + h1 { display: none; }
+  @media (max-width: 640px) { #league-switcher { font-size: 22px; } }
+  .add-league label { display: block; font-weight: 700; margin: 14px 0 6px; }
+  .add-league input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px 12px; font: inherit; color: inherit;
+    background: transparent; border: 1px solid var(--line); border-radius: 10px; }
+  .add-league input:focus { outline: 2px solid var(--card); outline-offset: 1px; }
+  .add-league .al-help { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  .add-league .al-msg { margin: 10px 0 0; min-height: 1em; }
+  .add-league .al-msg a { color: inherit; }
+  .league-notice { margin: 8px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
 
   /* ---------- Panels ---------- */
   .panel {
@@ -853,18 +871,19 @@
     <div class="app-bar-main">
       <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 18L10 6L14 14L20 4" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
       <div class="app-title">
+        <select id="league-switcher" aria-label="League" hidden></select>
         <h1 id="league-name">FPL Draft Dashboard</h1>
         <div class="subtitle" id="subtitle">Loading…</div>
       </div>
     </div>
     <div class="header-controls">
-      <select id="league-switcher" aria-label="League" hidden></select>
       <button id="my-team-btn" class="btn icon-btn" type="button" title="Choose your team" aria-label="Choose your team"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
       <button id="refresh-btn" class="btn icon-btn" type="button" title="Load the latest data" aria-label="Refresh"><svg class="refresh-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button id="theme-toggle" class="btn icon-btn" type="button"></button>
     </div>
   </header>
   <p class="purpose">Projected results and the live league table while matches are still being played, before the FPL app makes them official.</p>
+  <div class="league-notice" id="league-notice" role="status" hidden></div>
   <div class="my-team-prompt" id="my-team-prompt" hidden>
     <span>Pick your team to highlight it everywhere: your match first, your players next to the free agents.</span>
     <span class="mtp-actions"><button type="button" class="btn btn-primary" id="mtp-pick">Pick my team</button><button type="button" class="btn btn-quiet" id="mtp-dismiss">Not now</button></span>
@@ -2215,16 +2234,29 @@ function afterDataLoaded(state) {
 // ---------- My team (per device) ----------
 // Picked once and remembered on this device: highlights the team in the tables, puts
 // its match first, and mixes its players into Free agents for side-by-side calls.
-let myTeam = null;
-try { myTeam = Number(localStorage.getItem("fpl-my-team")) || null; } catch (e) {}
+// Remembered per league: the same person is a different team in each league.
+let myTeam = null, myTeams = {}, legacyMyTeam = null;
+try { myTeams = JSON.parse(localStorage.getItem("fpl-my-teams") || "{}") || {}; } catch (e) {}
+try { legacyMyTeam = Number(localStorage.getItem("fpl-my-team")) || null; } catch (e) {} // before leagues could be added
+function saveMyTeams() { try { localStorage.setItem("fpl-my-teams", JSON.stringify(myTeams)); } catch (e) {} }
+function loadMyTeamFor(leagueId) { myTeam = Number(myTeams[leagueId]) || null; }
 function setMyTeam(id) {
   myTeam = id || null;
-  try { if (myTeam) localStorage.setItem("fpl-my-team", String(myTeam)); else localStorage.removeItem("fpl-my-team"); } catch (e) {}
+  if (currentLeagueId) {
+    if (myTeam) myTeams[currentLeagueId] = myTeam; else delete myTeams[currentLeagueId];
+    saveMyTeams();
+  }
   if (lastState) { render(lastState); afterDataLoaded(lastState); }
 }
 function renderMyTeamUi(state) {
-  const m = (state.managers || []).find(x => x.entry_id === myTeam);
-  if (myTeam && !m && (state.managers || []).length) myTeam = null; // a different league
+  const managers = state.managers || [];
+  if (!myTeam && legacyMyTeam && managers.some(x => x.entry_id === legacyMyTeam)) {
+    // Carry the old single-league choice over to the league it belongs to.
+    myTeam = legacyMyTeam; myTeams[state.league_id] = myTeam; saveMyTeams();
+    legacyMyTeam = null; try { localStorage.removeItem("fpl-my-team"); } catch (e) {}
+  }
+  const m = managers.find(x => x.entry_id === myTeam);
+  if (myTeam && !m && managers.length) myTeam = null; // not a team in this league
   const btn = document.getElementById("my-team-btn");
   btn.classList.toggle("is-set", !!m);
   btn.title = m ? `Your team: ${m.name}. Tap to change.` : "Choose your team";
@@ -2256,11 +2288,14 @@ function sheetTitleAndHtml(state) {
   if (sheet.type === "team") return teamSheet(state, sheet.id);
   if (sheet.type === "player") return playerSheet(state, sheet.key);
   if (sheet.type === "myteam") return myTeamSheet(state);
+  if (sheet.type === "addleague") return addLeagueSheet();
   return { title: "", html: "" };
 }
 function renderSheet() {
   if (!sheet || !lastState) return;
   const body = document.getElementById("sheet-body");
+  // A form: the minute refresh must not wipe what someone is typing.
+  if (sheet.type === "addleague" && body.dataset.for === JSON.stringify(sheet)) return;
   const holder = document.getElementById("sheet-holder");
   const cmp = document.getElementById("compare-panel");
   if (sheet.type === "match") {
@@ -2951,20 +2986,84 @@ applyTheme(savedTheme || (window.matchMedia && window.matchMedia("(prefers-color
 
 const leagueSwitcherEl = document.getElementById("league-switcher");
 leagueSwitcherEl.addEventListener("change", () => {
-  currentLeagueId = leagueSwitcherEl.value;
-  localStorage.setItem("fpl-dashboard-league", currentLeagueId);
-  prevScores = {};
-  cmpA = cmpB = null; // different league, different teams
+  if (leagueSwitcherEl.value === "add") {
+    leagueSwitcherEl.value = currentLeagueId; // stay on this league underneath
+    openSheet({ type: "addleague" });
+    return;
+  }
   if (sheet) closeSheet();
-  refresh();
+  switchLeague(leagueSwitcherEl.value);
 });
 
 refreshBtcPrice();
 setInterval(refreshBtcPrice, 60000);
 
+// ---------- Add a league ----------
+// The site is static, so a new league goes in as a GitHub issue: the "Add a league"
+// workflow checks it on FPL Draft, adds it to config.json and starts an update.
+const REPO = "gmoncada-1/tourage-league";
+let knownLeagues = [];
+function parseLeagueId(text) {
+  const t = String(text || "").trim();
+  const m = t.match(/league\/(\d{2,9})/) || t.match(/^(\d{2,9})$/);
+  return m ? m[1] : null;
+}
+function addLeagueSheet() {
+  return { title: "Add a league", html: `
+    <div class="add-league">
+      <p>Follow any FPL Draft league: live scores, win chances, free agents and squads.</p>
+      <label for="al-input">League ID or league address</label>
+      <input id="al-input" type="text" inputmode="text" autocomplete="off" placeholder="e.g. 12345 or draft.premierleague.com/league/12345">
+      <p class="al-help">Open your league on draft.premierleague.com: the ID is the number in the address. It is not the invite code used to join.</p>
+      <p class="al-msg" id="al-msg" role="status"></p>
+      <div class="sheet-actions"><button type="button" class="btn btn-primary" id="al-submit">Add league</button></div>
+      <p class="al-help">You'll confirm the request on GitHub. Once approved, the league appears here within about 10 minutes.</p>
+    </div>` };
+}
+function submitAddLeague() {
+  const input = document.getElementById("al-input"), msg = document.getElementById("al-msg");
+  const id = parseLeagueId(input.value);
+  if (!id) { msg.textContent = "That doesn't look like a league ID. Use the number from the league's address."; input.focus(); return; }
+  if (knownLeagues.some(lg => String(lg.league_id) === id)) {
+    msg.textContent = "That league is already here. Switching to it.";
+    switchLeague(id); setTimeout(closeSheet, 600); return;
+  }
+  const url = `https://github.com/${REPO}/issues/new?template=add-league.yml` +
+    `&title=${encodeURIComponent("Add league " + id)}&league_id=${encodeURIComponent(id)}`;
+  window.open(url, "_blank", "noopener");
+  msg.innerHTML = `Request opened on GitHub. When it's added, open <a href="?league=${id}">this link</a> to go straight to it.`;
+}
+document.getElementById("sheet-body").addEventListener("click", (e) => {
+  if (e.target.closest("#al-submit")) submitAddLeague();
+});
+document.getElementById("sheet-body").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.id === "al-input") submitAddLeague();
+});
+function showNotice(text) {
+  const el = document.getElementById("league-notice");
+  el.textContent = text; el.hidden = !text;
+}
+function setLeagueInUrl(id) {
+  const u = new URL(location.href);
+  if (String(id) === String(knownLeagues[0] && knownLeagues[0].league_id)) u.searchParams.delete("league");
+  else u.searchParams.set("league", id);
+  history.replaceState(history.state, "", u);
+}
+function switchLeague(id) {
+  currentLeagueId = String(id);
+  leagueSwitcherEl.value = currentLeagueId;
+  try { localStorage.setItem("fpl-dashboard-league", currentLeagueId); } catch (e) {}
+  setLeagueInUrl(currentLeagueId);
+  loadMyTeamFor(currentLeagueId);
+  prevScores = {};
+  cmpA = cmpB = null; // different league, different teams
+  refresh();
+}
+
 async function initLeagues() {
   const resp = await fetch(`leagues.json?t=${Date.now()}`, {cache: "no-store"});
   const leagues = await resp.json();
+  knownLeagues = leagues;
   leagueSwitcherEl.innerHTML = "";
   for (const lg of leagues) {
     const opt = document.createElement("option");
@@ -2972,11 +3071,21 @@ async function initLeagues() {
     opt.textContent = lg.label;
     leagueSwitcherEl.appendChild(opt);
   }
-  const saved = localStorage.getItem("fpl-dashboard-league");
-  const validSaved = leagues.find(lg => String(lg.league_id) === saved);
-  currentLeagueId = validSaved ? saved : (leagues[0] && leagues[0].league_id);
+  const addOpt = document.createElement("option");
+  addOpt.value = "add";
+  addOpt.textContent = "+ Add a league…";
+  leagueSwitcherEl.appendChild(addOpt);
+  // A shared link (?league=12345) wins over the last league used on this device.
+  const fromUrl = new URLSearchParams(location.search).get("league");
+  let saved = null;
+  try { saved = localStorage.getItem("fpl-dashboard-league"); } catch (e) {}
+  const pick = [fromUrl, saved].find(id => id && leagues.some(lg => String(lg.league_id) === id));
+  currentLeagueId = String(pick || (leagues[0] && leagues[0].league_id));
   leagueSwitcherEl.value = currentLeagueId;
-  leagueSwitcherEl.hidden = leagues.length < 2;
+  leagueSwitcherEl.hidden = false;
+  if (fromUrl && String(pick) !== fromUrl) showNotice(`League ${fromUrl} isn't on the site yet. If you just asked for it, check back in a few minutes.`);
+  setLeagueInUrl(currentLeagueId);
+  loadMyTeamFor(currentLeagueId);
   refresh();
   setInterval(refresh, 75000); // ~48 GitHub API reads an hour, under its 60/hour limit per visitor
 }
