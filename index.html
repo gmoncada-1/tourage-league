@@ -221,6 +221,12 @@
   .match-row .behind { color: var(--muted); }
   .mr-pct { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 2px; }
   .mr-pct.fav { color: var(--card-ink); }
+  /* Starters played / playing / to play, on its own line under each team. */
+  .mr-count { font-size: 12px; line-height: 1.3; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -6px; }
+  .mr-count.a { grid-column: 1 / 3; text-align: right; }
+  .mr-count.b { grid-column: 4 / 6; }
+  .starter-count span { white-space: nowrap; }
+  .starter-count .on { color: var(--card-ink); font-weight: 700; }
   @media (max-width: 760px) { #match-list, #next-list, #next-list-t { grid-template-columns: minmax(0, 1fr); } }
   .mr-pos { font: 600 13px/1 var(--font-text); color: var(--muted); min-width: 30px; text-align: center; }
   .mr-form { display: block; font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; color: var(--muted); margin-top: 2px; }
@@ -1430,6 +1436,16 @@ function playerRowHtml(p) {
   </tr>`;
 }
 
+// "6 played · 1 playing · 4 to play" for a team's starters, while the gameweek is under way.
+// Uses the same per-player status as the squad lists: "Not on yet" is still to play, and a
+// starter whose match ended without him ("Didn't play") is in none of the three.
+function starterCountHtml(state, m) {
+  if (!m || !gameweekUnderWay(state)) return "";
+  const n = { finished: 0, live: 0, pending: 0, unused: 0, benched: 0 };
+  for (const p of m.players || []) if (!p.is_bench) n[p.club_status] = (n[p.club_status] || 0) + 1;
+  return `<span>${n.finished} played</span> · <span${n.live ? ' class="on"' : ""}>${n.live} playing</span> · <span>${n.pending + n.unused} to play</span>`;
+}
+
 // Small trend-line preview for a board card's compact state — same probability
 // history as the full chart, just no axes/legend/hover, sized to sit inside a card.
 // This gameweek: one line per head-to-head. Tapping a match loads it into Compare.
@@ -1448,6 +1464,10 @@ function renderMatchList(state, matchups) {
     : finished ? "Final scores. Tap a match to compare the two squads." : "Tap a match to compare the two squads.";
   if (!matchups.length) { el.innerHTML = '<div class="empty">No head-to-heads this gameweek.</div>'; return; }
   const isMine = mu => mu.team1.entry_id === myTeam || mu.team2.entry_id === myTeam;
+  const counts = (t, side) => {
+    const html = starterCountHtml(state, (state.managers || []).find(m => m.entry_id === t.entry_id));
+    return html ? `<span class="mr-count starter-count ${side}">${html}</span>` : "";
+  };
   el.innerHTML = matchups.slice().sort((x, y) => isMine(y) - isMine(x)).map(mu => {
     const a = mu.team1, b = mu.team2;
     const pa = mu.team1_win_prob, pb = 1 - pa;
@@ -1462,6 +1482,7 @@ function renderMatchList(state, matchups) {
       <span class="mr-dash">–</span>
       <span class="mr-score${bAhead ? "" : " behind"}">${b.score}</span>
       <span class="mr-name b${bAhead ? "" : " behind"}">${b.name}${pct(pb, pb > pa)}</span>
+      ${counts(a, "a")}${counts(b, "b")}
     </button>`;
   }).join("");
 }
@@ -1869,8 +1890,12 @@ function renderCompare(state) {
   const sa = A.live_score ?? 0, sb = B.live_score ?? 0;
   let probA = null;
   if (mu && live) probA = mu.team1.entry_id === cmpA ? mu.team1_win_prob : mu.team2_win_prob;
+  const starterCount = id => {
+    const html = starterCountHtml(state, byId.get(id));
+    return html ? `<span class="starter-count">${html}</span>` : "";
+  };
   const sub = (id, prob) => (prob != null ? `<span class="${prob >= 0.5 ? "fav" : ""}">${winPctLabel(prob, mu && mu.decided)} to win</span>` : "")
-    + `<span>Squad rank ${ordinal(rankOf(id))}</span>`;
+    + starterCount(id) + `<span>Squad rank ${ordinal(rankOf(id))}</span>`;
   document.getElementById("cmp-summary").innerHTML = `<div class="cmp-board">
     <div class="side a${sa < sb ? " behind" : ""}"><div class="tn">${A.name}</div><div class="big">${sa}</div><div class="sub">${sub(cmpA, probA)}</div></div>
     <div class="vs">${mu ? `GW${gw}` : `GW${gw}<br>scores`}</div>
