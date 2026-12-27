@@ -1451,7 +1451,8 @@ function starterCountHtml(state, m) {
 // This gameweek: one line per head-to-head. Tapping a match loads it into Compare.
 function renderMatchList(state, matchups) {
   const el = document.getElementById("match-list");
-  const live = !!state.gameweek_live;
+  // Scores and odds stay up between matches, until the gameweek's last match ends.
+  const live = gameweekUnderWay(state);
   // Last gameweek once every match is over, live gameweek from the first kickoff,
   // "starting soon" between the deadline and kickoff. FPL moves the gameweek on at the deadline.
   const g = state.gameweek_status, gw = state.gameweek;
@@ -1879,12 +1880,12 @@ function renderCompare(state) {
   }
   note.hidden = false;
   const gw = state.gameweek;
-  const live = !!state.gameweek_live;
+  const live = gameweekUnderWay(state); // odds and chart stay up between matches
   const mu = (state.current_matchups || []).find(m =>
     (m.team1.entry_id === cmpA && m.team2.entry_id === cmpB) || (m.team1.entry_id === cmpB && m.team2.entry_id === cmpA));
 
-  // Scoreboard: this gameweek's scores, the live chance to win when they are playing
-  // each other, and squad rank.
+  // Scoreboard: this gameweek's scores, the chance to win while the gameweek is
+  // under way if they are playing each other, and squad rank.
   const ranks = computeSquadRanks(state);
   const rankOf = id => ranks.findIndex(t => t.m.entry_id === id) + 1;
   const sa = A.live_score ?? 0, sb = B.live_score ?? 0;
